@@ -6,6 +6,8 @@ Modified wireless-regdb regulatory database based on [wireless-regdb](https://ke
 
 Purpose: generate a custom *unsigned* `regulatory.db` with relaxed restrictions for use in OpenWrt. A built-in frequency profile can be selected during the build, custom profiles can be added, and, if needed, a profile can be applied only to selected countries.
 
+A special **no-modification mode** is also available to generate an *original* `regulatory.db` from the current upstream `wireless-regdb` data.
+
 > **⚠️ WARNING**
 >
 > This project intentionally creates a common regulatory profile with relaxed frequency, channel-width and EIRP/power restrictions and without the usual regulatory flags.
@@ -15,6 +17,8 @@ Purpose: generate a custom *unsigned* `regulatory.db` with relaxed restrictions 
 ---
 
 ## Quick start
+
+### Building a modified `regulatory.db` (default mode)
 
 Build with the default `extended` preset for all countries:
 
@@ -45,6 +49,25 @@ Build with a preset applied only to selected countries (comma-separated country 
 
 If the second argument (country list) is not specified, the selected preset is applied to **all countries**, as before.
 
+### Building an *original* (unmodified) `regulatory.db`
+
+To generate a binary `regulatory.db` from the *unmodified* upstream `db.txt.orig` (fresh wireless-regdb from kernel.org), use the special mode:
+
+```bash
+./run.sh original
+```
+
+In this mode:
+
+- `db.txt.orig` is updated via `update_regdb.sh`;
+- `db_txt_modificator.py` is **not** used;
+- the original `db.txt.orig` is simply copied to `db.txt`;
+- an *original* unsigned `regulatory.db` is then built from it.
+
+This mode is useful when you want a current `regulatory.db` without relaxed limits, but in an OpenWrt-compatible unsigned format.
+
+---
+
 Then place `regulatory.db` into `/lib/firmware/regulatory.db` in your OpenWrt build and fully reboot the router to load the new regulatory database.
 
 After replacing `regulatory.db`, perform a **full router reboot**. Restarting Wi-Fi or network services alone may not be sufficient because the regulatory database is loaded by the kernel and the `cfg80211` subsystem.
@@ -55,7 +78,7 @@ After rebooting, you can inspect the active regulatory rules with:
 iw reg get
 ```
 
-The `run.sh` script executes:
+In modification mode (any preset except `original`), the `run.sh` script executes:
 
 ```bash
 bash update_regdb.sh
@@ -63,9 +86,18 @@ python3 db_txt_modificator.py db.txt.orig db.txt <preset> [countries]
 python3 db2fw.py regulatory.db db.txt
 ```
 
+In `original` mode it executes:
+
+```bash
+bash update_regdb.sh
+cp db.txt.orig db.txt
+python3 db2fw.py regulatory.db db.txt
+```
+
 - The `<preset>` argument is optional. If it is omitted or empty, the `extended` preset is used.
 - The `[countries]` argument is optional. If it is omitted or empty, the preset is applied to **all** countries.
   If it is specified, the preset is applied only to the listed country codes (for example: `RU`, `JP`, `00`); all other `country` entries remain unchanged.
+- If the first argument is the keyword `original`, no modification is performed and the original upstream `db.txt.orig` is used.
 
 As a result, a new `regulatory.db` appears in the repository root.
 
@@ -78,6 +110,10 @@ The project includes three built-in presets:
 - **`full`** - full experimental profile containing all bands added by the project, including rare and specialized bands;
 - **`extended`** - extended profile for commercially produced and widely available hardware; used by default;
 - **`mini`** - minimal profile containing the main conventional Wi-Fi bands.
+
+Additionally, a special mode is available:
+
+- **`original`** - special mode where presets are *not* applied, `db.txt` is **not** modified, and an original `regulatory.db` is built directly from `db.txt.orig`.
 
 Select a preset by passing its name as the first argument to `run.sh`:
 
@@ -92,6 +128,12 @@ With explicit country selection:
 ```bash
 ./run.sh extended RU,JP
 ./run.sh full 00,RU,JP
+```
+
+No-modification mode:
+
+```bash
+./run.sh original
 ```
 
 Running the script without arguments selects `extended` for all countries:
@@ -308,6 +350,8 @@ The selected profile does **not** remove:
 - wireless-standard and operating-mode limitations;
 - legal requirements in the country where the device is operated.
 
+`original` mode applies **none** of these changes - it simply rebuilds the upstream `db.txt.orig` into a binary `regulatory.db` in an OpenWrt-compatible unsigned format.
+
 ---
 
 ## Channel 14 specifics (2.4 GHz)
@@ -337,7 +381,7 @@ The nominal PHY rate on channel 14 is limited to 802.11b rates of up to 11 Mbit/
 
 - **`regulatory.db`** - rebuilt binary DB file, overwritten by the scripts.
 - **`db.txt.orig`** - original wireless-regdb text dump, which may be automatically updated from [wireless-regdb](https://kernel.org/pub/software/network/wireless-regdb/).
-- **`db.txt`** - modified dump, generated automatically and overwritten.
+- **`db.txt`** - modified dump, generated automatically and overwritten (in `original` mode it is identical to `db.txt.orig`).
 - **`db_txt_modificator.py`** - `db.txt` modifier:
   - removes comments;
   - accepts an optional third argument containing the preset name;
@@ -353,11 +397,12 @@ The nominal PHY rate on channel 14 is limited to 802.11b rates of up to 11 Mbit/
   - creates an *unsigned* `regulatory.db` compatible with OpenWrt;
   - uses the standard `regulatory.db` structure without a signature field.
 - **`run.sh`** - wrapper for the complete workflow:
-  - accepts the preset name as its first argument (defaults to `extended`);
-  - accepts an optional second argument: comma-separated list of countries (`RU`, `JP`, `00`);
+  - accepts as first argument either a preset name (`full`, `extended`, `mini`, or custom) or the special keyword `original`;
+  - when the first argument is missing or empty, uses the `extended` preset;
+  - accepts an optional second argument: comma-separated list of countries (`RU`, `JP`, `00`); used only with preset modes;
   - updates the source database through `update_regdb.sh`;
-  - generates the modified `db.txt`;
-  - builds `regulatory.db`.
+  - in preset modes: generates a modified `db.txt` and builds `regulatory.db`;
+  - in `original` mode: does not modify `db.txt`, copies `db.txt.orig` to `db.txt` and builds an original `regulatory.db`.
 - **`update_regdb.sh`** - source DB update script:
   - downloads a fresh `db.txt.orig` from [wireless-regdb](https://kernel.org/pub/software/network/wireless-regdb/) when needed;
   - updates the `version` file with information about the source version used.
@@ -369,16 +414,21 @@ The nominal PHY rate on channel 14 is limited to 802.11b rates of up to 11 Mbit/
 
 1. `db.txt.orig`, a dump of the standard regulatory database, is used as input. When `run.sh` is called, it may be automatically updated through `update_regdb.sh`.
 2. `run.sh`:
-   - takes the preset name as its first argument; if the argument is missing or empty, `extended` is selected;
-   - takes an optional second argument containing a comma-separated list of country codes (`RU`, `JP`, `00`).
-3. `db_txt_modificator.py`:
-   - selects the requested built-in or custom preset;
-   - if no country list is provided, keeps only the `country CC:` header for each country and inserts the preset’s bands and power levels (one common profile for all countries);
-   - if a country list is provided, replaces the contents only for the listed countries and leaves the remaining `country` entries unchanged;
-   - produces a modified `db.txt`.
-4. `db2fw.py`:
-   - parses the modified `db.txt`;
-   - builds an unsigned binary `regulatory.db`.
+   - takes as its first argument either a preset name (`full`, `extended`, `mini`, or custom) or the special keyword `original`;
+   - if the first argument is missing or empty, `extended` is selected;
+   - takes an optional second argument containing a comma-separated list of country codes (`RU`, `JP`, `00`) - only in preset modes.
+3. In preset modes (`full`, `extended`, `mini`, custom):
+   - `db_txt_modificator.py` selects the requested preset;
+   - if no country list is provided, it keeps only the `country CC:` header for each country and inserts the preset’s bands and power levels (one common profile for all countries);
+   - if a country list is provided, it replaces the contents only for the listed countries and leaves the remaining `country` entries unchanged;
+   - it produces a modified `db.txt`.
+4. In `original` mode:
+   - `db_txt_modificator.py` is not called;
+   - `db.txt.orig` is copied to `db.txt` unchanged;
+   - the unmodified upstream `db.txt` is then used as input.
+5. `db2fw.py`:
+   - parses the (modified or original) `db.txt`;
+   - builds an unsigned binary `regulatory.db` compatible with OpenWrt.
 
 ---
 
